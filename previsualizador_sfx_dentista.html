@@ -1,0 +1,322 @@
+
+<h2 class="sr-only">Previsualizador de efectos de sonido para el juego del dentista</h2>
+<style>
+.sfx-btn {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 16px; border-radius: var(--border-radius-md);
+  border: 0.5px solid var(--color-border-secondary);
+  background: var(--color-background-primary);
+  color: var(--color-text-primary);
+  cursor: pointer; font-size: 13px; font-weight: 500;
+  transition: background 0.12s, transform 0.08s;
+  width: 100%; text-align: left;
+}
+.sfx-btn:hover { background: var(--color-background-secondary); }
+.sfx-btn:active { transform: scale(0.97); }
+.sfx-btn.playing { background: var(--color-background-info); color: var(--color-text-info); border-color: #378ADD; }
+.cat-label {
+  font-size: 11px; font-weight: 500; letter-spacing: 0.06em;
+  color: var(--color-text-tertiary); margin: 1.2rem 0 0.5rem;
+  text-transform: uppercase;
+}
+.wave-canvas { width: 100%; height: 48px; border-radius: var(--border-radius-md); background: var(--color-background-secondary); display: block; }
+.pill { font-size: 11px; padding: 2px 8px; border-radius: 20px; font-weight: 500; }
+</style>
+
+<div style="padding: 1rem 0;">
+
+  <canvas id="waveCanvas" class="wave-canvas" height="96"></canvas>
+  <div style="font-size: 12px; color: var(--color-text-tertiary); margin: 6px 0 0.5rem;" id="sfxLabel">Haz clic en un efecto para escucharlo</div>
+
+  <div class="cat-label">Pisadas y movimiento</div>
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px,1fr)); gap: 6px;">
+    <button class="sfx-btn" onclick="playSFX('footGrass', this)"><i class="ti ti-shoe" style="font-size:16px" aria-hidden="true"></i> Pasto</button>
+    <button class="sfx-btn" onclick="playSFX('footWood', this)"><i class="ti ti-shoe" style="font-size:16px" aria-hidden="true"></i> Madera</button>
+    <button class="sfx-btn" onclick="playSFX('jump', this)"><i class="ti ti-arrow-up" style="font-size:16px" aria-hidden="true"></i> Salto</button>
+    <button class="sfx-btn" onclick="playSFX('land', this)"><i class="ti ti-arrow-down" style="font-size:16px" aria-hidden="true"></i> Aterrizaje</button>
+  </div>
+
+  <div class="cat-label">Ataques del dentista</div>
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px,1fr)); gap: 6px;">
+    <button class="sfx-btn" onclick="playSFX('toothbrush', this)"><i class="ti ti-tooth" style="font-size:16px" aria-hidden="true"></i> Cepillo</button>
+    <button class="sfx-btn" onclick="playSFX('floss', this)"><i class="ti ti-ripple" style="font-size:16px" aria-hidden="true"></i> Hilo dental</button>
+    <button class="sfx-btn" onclick="playSFX('mouthwash', this)"><i class="ti ti-droplet" style="font-size:16px" aria-hidden="true"></i> Enjuague</button>
+    <button class="sfx-btn" onclick="playSFX('punch', this)"><i class="ti ti-hand-stop" style="font-size:16px" aria-hidden="true"></i> Puñetazo</button>
+  </div>
+
+  <div class="cat-label">Recibir daño</div>
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px,1fr)); gap: 6px;">
+    <button class="sfx-btn" onclick="playSFX('playerHit', this)"><i class="ti ti-heart-broken" style="font-size:16px" aria-hidden="true"></i> Dentista golpeado</button>
+    <button class="sfx-btn" onclick="playSFX('enemyHit', this)"><i class="ti ti-bug" style="font-size:16px" aria-hidden="true"></i> Enemigo golpeado</button>
+    <button class="sfx-btn" onclick="playSFX('enemyDefeat', this)"><i class="ti ti-skull" style="font-size:16px" aria-hidden="true"></i> Enemigo derrotado</button>
+  </div>
+
+  <div class="cat-label">Herramientas</div>
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px,1fr)); gap: 6px;">
+    <button class="sfx-btn" onclick="playSFX('pickup', this)"><i class="ti ti-sparkles" style="font-size:16px" aria-hidden="true"></i> Recoger ítem</button>
+    <button class="sfx-btn" onclick="playSFX('powerup', this)"><i class="ti ti-bolt" style="font-size:16px" aria-hidden="true"></i> Power-up</button>
+  </div>
+
+  <div style="margin-top: 1.5rem; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+    <span style="font-size: 13px; color: var(--color-text-secondary);">Volumen</span>
+    <input type="range" min="0" max="100" value="60" step="1" id="volSlider" style="width:120px" oninput="masterVol=this.value/100; document.getElementById('volVal').textContent=this.value+'%'">
+    <span style="font-size: 13px; font-weight:500; min-width:32px" id="volVal">60%</span>
+    <span style="font-size: 13px; color: var(--color-text-secondary); margin-left:8px;">Tono</span>
+    <input type="range" min="50" max="150" value="100" step="1" id="pitchSlider" style="width:100px" oninput="masterPitch=this.value/100; document.getElementById('pitchVal').textContent=this.value+'%'">
+    <span style="font-size: 13px; font-weight:500; min-width:36px" id="pitchVal">100%</span>
+  </div>
+</div>
+
+<script>
+let ctx = null;
+let masterVol = 0.6;
+let masterPitch = 1.0;
+let animFrame = null;
+let analyser = null;
+let lastBtn = null;
+
+function getCtx() {
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 512;
+    analyser.connect(ctx.destination);
+  }
+  return ctx;
+}
+
+function rnd() { return Math.random() * 2 - 1; }
+function lerp(a, b, t) { return a + (b - a) * t; }
+
+function makeBuffer(dur, fn) {
+  const ac = getCtx();
+  const sr = ac.sampleRate;
+  const n = Math.floor(sr * dur);
+  const buf = ac.createBuffer(1, n, sr);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) { d[i] = fn(i / n, i, sr); }
+  // normalize
+  let mx = 0; for (let i = 0; i < n; i++) mx = Math.max(mx, Math.abs(d[i]));
+  if (mx > 0) for (let i = 0; i < n; i++) d[i] = d[i] / mx * 0.95;
+  return buf;
+}
+
+function playBuffer(buf, detune) {
+  const ac = getCtx();
+  const src = ac.createBufferSource();
+  const gain = ac.createGain();
+  src.buffer = buf;
+  src.detune.value = (masterPitch - 1) * 1200 + (detune || 0);
+  gain.gain.value = masterVol;
+  src.connect(gain);
+  gain.connect(analyser);
+  src.start();
+  return src;
+}
+
+const generators = {
+  footGrass: () => {
+    const buf = makeBuffer(0.15, (t, i, sr) => {
+      const env = Math.exp(-t * 18) * (1 - Math.exp(-t * 80));
+      return (rnd() * 0.4 + Math.sin(2*Math.PI*60*t) * Math.exp(-t*25) * 0.6) * env;
+    });
+    playBuffer(buf, (Math.random()-0.5)*200);
+    return 'Pisada suave sobre pasto — ruido filtrado + golpe grave';
+  },
+  footWood: () => {
+    const buf = makeBuffer(0.18, (t) => {
+      const thump = Math.sin(2*Math.PI*120*t) * Math.exp(-t*30);
+      const crack = rnd() * Math.exp(-t*50) * 0.3;
+      const res   = Math.sin(2*Math.PI*300*t) * Math.exp(-t*20) * 0.2;
+      return thump + crack + res;
+    });
+    playBuffer(buf, (Math.random()-0.5)*150);
+    return 'Pisada seca sobre madera — golpe + resonancia';
+  },
+  jump: () => {
+    let ph = 0;
+    const buf = makeBuffer(0.2, (t, i, sr) => {
+      const freq = lerp(180, 620, t);
+      ph += freq / sr;
+      return Math.sin(2*Math.PI*ph) * Math.exp(-t*7) * (1-Math.exp(-t*60));
+    });
+    playBuffer(buf, 0);
+    return 'Salto — glide ascendente, efecto cómico y elástico';
+  },
+  land: () => {
+    const buf = makeBuffer(0.22, (t) => {
+      const thump = Math.sin(2*Math.PI*80*t) * Math.exp(-t*20);
+      return (thump * 0.7 + rnd() * 0.3) * Math.exp(-t*12);
+    });
+    playBuffer(buf, 0);
+    return 'Aterrizaje — impacto grave suave al tocar el suelo';
+  },
+  toothbrush: () => {
+    let ph = 0;
+    const buf = makeBuffer(0.28, (t, i, sr) => {
+      const impact  = rnd() * Math.exp(-t*40) * 0.5;
+      const bristle = Math.sin(2*Math.PI*800*t) * Math.exp(-t*15) * 0.3;
+      const freq = lerp(420, 140, t); ph += freq/sr;
+      const comic = Math.sin(2*Math.PI*ph) * Math.exp(-t*10) * 0.4;
+      return impact + bristle + comic;
+    });
+    playBuffer(buf, (Math.random()-0.5)*100);
+    return 'Cepillo de dientes — impacto suave + vibración de cerdas + tono cómico';
+  },
+  floss: () => {
+    let ph = 0;
+    const buf = makeBuffer(0.22, (t, i, sr) => {
+      const freq = lerp(1300, 280, t*t); ph += freq/sr;
+      const whip = Math.sin(2*Math.PI*ph) * Math.exp(-t*20) * 0.55;
+      const snap = rnd() * Math.exp(-(t-0.05)*(t-0.05)*600) * 0.6;
+      return whip + snap;
+    });
+    playBuffer(buf, (Math.random()-0.5)*150);
+    return 'Hilo dental — chicotazo afilado con chasquido al impactar';
+  },
+  mouthwash: () => {
+    const buf = makeBuffer(0.45, (t) => {
+      const splash = rnd() * Math.exp(-t*8) * 0.4;
+      let bubbles = 0;
+      for (let b=0;b<4;b++) bubbles += Math.sin(2*Math.PI*(400+b*180)*t) * Math.exp(-t*(10+b*5)) * 0.15;
+      const magic = Math.sin(2*Math.PI*1200*t) * Math.exp(-t*6) * 0.2;
+      return splash + bubbles + magic;
+    });
+    playBuffer(buf, 0);
+    return 'Enjuague bucal — splash de agua + burbujas + tono mágico brillante';
+  },
+  punch: () => {
+    const buf = makeBuffer(0.2, (t) => {
+      const thump = Math.sin(2*Math.PI*100*t) * Math.exp(-t*25) * 0.6;
+      const crack = rnd() * Math.exp(-t*60) * 0.5;
+      return thump + crack;
+    });
+    playBuffer(buf, (Math.random()-0.5)*200);
+    return 'Puñetazo — impacto grave con chasquido seco';
+  },
+  playerHit: () => {
+    let ph = 0;
+    const buf = makeBuffer(0.32, (t, i, sr) => {
+      const freq = lerp(520, 140, t); ph += freq/sr;
+      const env = Math.exp(-t*6) * (1-Math.exp(-t*40));
+      const raw = Math.sin(2*Math.PI*ph);
+      return Math.max(-1, Math.min(1, raw*1.5)) * env;
+    });
+    playBuffer(buf, (Math.random()-0.5)*100);
+    return 'Dentista golpeado — "ouch" cómico con glide descendente';
+  },
+  enemyHit: () => {
+    let ph = 0;
+    const buf = makeBuffer(0.25, (t, i, sr) => {
+      const freq = lerp(320, 75, t); ph += freq/sr;
+      const squish = Math.sin(2*Math.PI*ph) * Math.exp(-t*15) * 0.5;
+      const splat  = rnd() * Math.exp(-t*30) * 0.4;
+      return squish + splat;
+    });
+    playBuffer(buf, (Math.random()-0.5)*250);
+    return 'Enemigo golpeado — squish/splat de bacteria aplastada';
+  },
+  enemyDefeat: () => {
+    let ph1=0, ph2=0;
+    const buf = makeBuffer(0.5, (t, i, sr) => {
+      const pop = Math.sin(2*Math.PI*600*t) * Math.exp(-t*40) * 0.5;
+      const f1 = lerp(420, 75, Math.pow(t,0.5)); ph1 += f1/sr;
+      const glide = Math.sin(2*Math.PI*ph1) * Math.exp(-t*5) * 0.4;
+      const f2 = lerp(820, 190, t); ph2 += f2/sr;
+      const comic = Math.sin(2*Math.PI*ph2) * Math.exp(-t*8) * 0.25;
+      return pop + glide + comic;
+    });
+    playBuffer(buf, 0);
+    return 'Enemigo derrotado — pop + glide cómico descendente';
+  },
+  pickup: () => {
+    const freqs = [523.25, 659.25, 783.99];
+    const dur = 0.38;
+    const ac = getCtx();
+    const sr = ac.sampleRate;
+    const n = Math.floor(sr * dur);
+    const buf = ac.createBuffer(1, n, sr);
+    const d = buf.getChannelData(0);
+    const noteSamples = Math.floor(n / freqs.length);
+    freqs.forEach((freq, idx) => {
+      let ph = 0;
+      const start = idx * noteSamples;
+      const end = Math.min(start + noteSamples, n);
+      for (let i = start; i < end; i++) {
+        const t = (i - start) / noteSamples;
+        ph += freq / sr;
+        const env = (1 - Math.exp(-t*60)) * Math.exp(-t*5);
+        d[i] = (Math.sin(2*Math.PI*ph) * 0.7 + Math.sin(4*Math.PI*ph) * 0.2) * env;
+      }
+    });
+    let mx=0; for(let i=0;i<n;i++) mx=Math.max(mx,Math.abs(d[i]));
+    if(mx>0) for(let i=0;i<n;i++) d[i]=d[i]/mx*0.95;
+    playBuffer(buf, 0);
+    return 'Recoger ítem — arpegio Do-Mi-Sol brillante y satisfactorio';
+  },
+  powerup: () => {
+    let ph1=0, ph2=0;
+    const buf = makeBuffer(0.65, (t, i, sr) => {
+      const f = lerp(280, 1300, t*t); ph1 += f/sr;
+      const glide = Math.sin(2*Math.PI*ph1) * (1-Math.exp(-t*30)) * Math.exp(-t*2) * 0.5;
+      const vib = 1 + Math.sin(2*Math.PI*12*t)*0.03*t;
+      const f2 = f*vib*1.5; ph2 += f2/sr;
+      const shimmer = Math.sin(2*Math.PI*ph2) * Math.exp(-t*3) * t * 0.3;
+      return glide + shimmer;
+    });
+    playBuffer(buf, 0);
+    return 'Power-up — glide largo ascendente con shimmer vibrante al final';
+  },
+};
+
+const sfxNames = {
+  footGrass: 'Pisada en pasto', footWood: 'Pisada en madera',
+  jump: 'Salto', land: 'Aterrizaje',
+  toothbrush: 'Ataque con cepillo', floss: 'Ataque con hilo dental',
+  mouthwash: 'Enjuague bucal', punch: 'Puñetazo',
+  playerHit: 'Dentista golpeado', enemyHit: 'Enemigo golpeado', enemyDefeat: 'Enemigo derrotado',
+  pickup: 'Recoger ítem', powerup: 'Power-up',
+};
+
+function playSFX(name, btn) {
+  getCtx();
+  if (ctx.state === 'suspended') ctx.resume();
+  if (lastBtn) lastBtn.classList.remove('playing');
+  btn.classList.add('playing');
+  lastBtn = btn;
+  const desc = generators[name]();
+  document.getElementById('sfxLabel').textContent = sfxNames[name] + ' — ' + desc;
+  setTimeout(() => { if (lastBtn === btn) btn.classList.remove('playing'); }, 600);
+  drawWave();
+}
+
+function drawWave() {
+  if (animFrame) cancelAnimationFrame(animFrame);
+  const canvas = document.getElementById('waveCanvas');
+  const c = canvas.getContext('2d');
+  canvas.width = canvas.offsetWidth * 2;
+  canvas.height = 96;
+
+  function loop() {
+    animFrame = requestAnimationFrame(loop);
+    const buf = new Uint8Array(analyser ? analyser.frequencyBinCount : 256);
+    if (analyser) analyser.getByteTimeDomainData(buf);
+    c.clearRect(0, 0, canvas.width, canvas.height);
+    c.beginPath();
+    c.strokeStyle = '#378ADD';
+    c.lineWidth = 2.5;
+    const sliceW = canvas.width / buf.length;
+    let x = 0;
+    for (let i = 0; i < buf.length; i++) {
+      const v = buf[i] / 128.0;
+      const y = (v * canvas.height) / 2;
+      i === 0 ? c.moveTo(x, y) : c.lineTo(x, y);
+      x += sliceW;
+    }
+    c.stroke();
+  }
+  loop();
+}
+
+drawWave();
+</script>
